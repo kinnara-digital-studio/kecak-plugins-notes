@@ -20,6 +20,7 @@ import org.joget.workflow.model.service.WorkflowUserManager;
 import org.springframework.context.ApplicationContext;
 
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 public class HistoryNotesStoreBinder extends FormBinder implements NotesStoreBinder {
@@ -90,27 +91,44 @@ public class HistoryNotesStoreBinder extends FormBinder implements NotesStoreBin
                 if (!isVisible(targetElement, formData)) continue;
                 if (isReadonly(targetElement, formData)) continue;
 
-                String oldValue = Optional.ofNullable(rowBefore.getProperty(fieldId)).orElse("").trim();
-                String newValue = Optional.ofNullable(FormUtil.getRequestParameter(targetElement, formData)).orElse("").trim();
+                Set<String> oldValue = Optional.ofNullable(rowBefore.getProperty(fieldId))
+                        .map(s -> s.split(";"))
+                        .stream()
+                        .flatMap(Arrays::stream)
+                        .map(String::trim)
+                        .filter(Predicate.not(String::isEmpty))
+                        .collect(Collectors.toSet());
+
+                Set<String> newValue = Optional.ofNullable(FormUtil.getRequestParameterValues(targetElement, formData))
+                        .stream()
+                        .flatMap(Arrays::stream)
+                        .map(s -> s.split(";"))
+                        .flatMap(Arrays::stream)
+                        .map(String::trim)
+                        .filter(Predicate.not(String::isEmpty))
+                        .collect(Collectors.toSet());
 
                 String fieldLabel = targetElement.getPropertyString(FormUtil.PROPERTY_LABEL);
                 if (fieldLabel == null || fieldLabel.trim().isEmpty()) {
                     fieldLabel = fieldId;
                 }
 
-                String oldLabel = oldValue;
-                String newLabel = newValue;
+                final Set<String> oldLabel;
+                final Set<String> newLabel;
                 if (targetElement instanceof SelectBox) {
                     Collection<FormRow> optionMap = FormUtil.getElementPropertyOptionsMap(targetElement, formData);
-                    oldLabel = resolveOptionLabel(oldValue, optionMap);
-                    newLabel = resolveOptionLabel(newValue, optionMap);
+                    oldLabel = oldValue.stream().map(s -> resolveOptionLabel(s, optionMap)).filter(Predicate.not(String::isEmpty)).collect(Collectors.toSet());
+                    newLabel = newValue.stream().map(s -> resolveOptionLabel(s, optionMap)).filter(Predicate.not(String::isEmpty)).collect(Collectors.toSet());
+                } else {
+                    oldLabel = oldValue;
+                    newLabel = newValue;
                 }
 
-                if (!Objects.equals(oldValue, newValue)) {
+                if (!containsAll(oldValue, newValue)) {
                     messageBuilder
                         .append("<p>Changed <b><i>").append(fieldLabel)
-                        .append("</i></b> from <b><s>").append(oldLabel.isEmpty() ? "Empty" : oldLabel)
-                        .append("</s></b> to <b>").append(newLabel.isEmpty() ? "Empty" : newLabel)
+                        .append("</i></b> from <b><s>").append(oldLabel.isEmpty() ? "Empty" : String.join(";", oldLabel))
+                        .append("</s></b> to <b>").append(newLabel.isEmpty() ? "Empty" : String.join(";", newLabel))
                         .append("</b></p>");
                 }
             }
@@ -259,5 +277,9 @@ public class HistoryNotesStoreBinder extends FormBinder implements NotesStoreBin
             return true;
         }
         return isReadonly(element.getParent(), formData);
+    }
+
+    protected <T> boolean containsAll(Collection<T> col1, Collection<T> col2) {
+        return col1.containsAll(col2) && col2.containsAll(col1);
     }
 }
